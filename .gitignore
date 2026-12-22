@@ -1,6 +1,6 @@
 __pycache__/
 *.pyc
 .venv/
-.ipynb_checkpoints/
-results/recomputed*/
-results/smoke/
+results/raw/
+results/null/
+catboost_info/

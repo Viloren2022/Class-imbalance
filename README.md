@@ -1,90 +1,79 @@
-# Программные материалы НИР-3
+# Коррекция дисбаланса классов и порог решения в диагностике отказов
 
-Тема: Исследование устойчивости методов обработки дисбаланса классов при прогнозировании отказов промышленного оборудования на синтетических и реальных данных.
+Код и результаты НИР 3 (Гарифуллин М. Ж., МФТИ). Проверяется, нужна ли коррекция дисбаланса классов, если порог классификации уже подобран под цену ложной тревоги и пропущенного отказа.
 
 ## Состав
 
-- `data/`: исходные UCI CSV (AI4I 2020, Scania train/test), а также AI4I-PMDI. Исходные файлы сохраняются без ручного редактирования.
-- `chapter2_experiment.py`: подготовка данных, исключение признаков с утечкой, создание конвейеров, стратегии балансировки, показатели классификации.
-- `run_unified_24_cv.py`: 24 конфигурации, 5-fold CV, финальное обучение и независимый test; сохраняет индивидуальные вероятности, OOF-пороги, CSV и manifest.
-- `bootstrap_unified.py`: стратифицированный парный bootstrap (по умолчанию B=5000) для S, двух контрастов и стоимости ошибок на фиксированных тестовых вероятностях.
-- `bootstrap_AP_1000.py`: 95%-ные интервалы AP для 24 конфигураций и 18 парных разностей ΔAP (по умолчанию B=1000).
-- `aggregate_measures.py`: вычисление ΔAP, G, D, S и двух альтернативных нормировок по тестовой таблице.
-- `describe_data.py`: формирование характеристик четырех обучающих/тестовых частей из исходных CSV.
-- `verify_saved_results.py`: независимый контроль 24 AP, FP/FN и стоимости по `test_predictions.npz` без повторного обучения.
-- `Results_Review.ipynb`: просмотр основных результатов и проверка сохраненных прогнозов.
-- `results/`: готовые CSV, файл индивидуальных вероятностей, параметры среды и SHA-256, интервалы bootstrap.
-- `results/historical_primary/`: отдельная историческая серия, сохраненная для проверки ранее заявленной H1, с другими настройками; ее нельзя сливать с унифицированной.
-- `PMDI_Control/`: отдельный ранее выполненный эксперимент на AI4I-PMDI, две целевые разметки, контроль случайных пропусков, интервалы и программы; серия не входит в H1.
+- `PROTOCOL.md` – протокол расширенной серии: гипотеза H2, граница 10%, факторы, правило решения. Записан до запуска, дополнения отмечены в конце.
+- `src/run_extended.py` – разбиения, предобработка, обучение 7 моделей в 5 режимах, сохранение вероятностей.
+- `src/analyze.py` – порог, стоимость, бутстрэп, проверка H2, процедура выбора режима.
+- `src/stability.py` – H1: G, D и S для семи моделей.
+- `src/confirm.py` – подтверждающая серия C-MAPSS и Azure PdM, процедуры версий 1 и 2, нулевой опыт.
+- `src/procedure.py`, `src/procedure3.py`, `src/run_v3.py`, `src/v3_summary.py` – правила выбора режима, версии 2 и 3.
+- `src/compare_rules.py` – сравнение версии 3 с простыми правилами (минимум с запасом, постоянный метод).
+- `src/sensitivity_rul0.py` – C-MAPSS без строк последнего цикла двигателя.
+- `src/diagnose.py` – цена неточного выбора порога.
+- `tools/check_refs.py`, `tools/references.txt` – сверка 54 источников с Crossref и DataCite.
+- `results/` – итоговые таблицы всех серий.
+- `data/` – AI4I 2020, Scania APS, AI4I-PMDI, C-MAPSS (`cmapss/`), Azure PdM (`azure/`).
+- `stage1/` – первый этап: 24 конфигурации, проверка H1, контроль AI4I-PMDI. Описание в `stage1/README.md`.
 
-## Среда выполнения
-
-Обучение проводилось в Python 3.13.5 со scikit-learn 1.8.0, imbalanced-learn 0.14.1, XGBoost 3.1.3, NumPy 2.3.5, pandas 2.2.3. Параметры зафиксированы в `results/manifest.json`, зависимости – в `requirements.txt`.
-
-```bash
-python -m venv .venv
-# Активировать виртуальное окружение и затем:
-python -m pip install -r requirements.txt
-```
-
-## Контроль полученных результатов без обучения
-
-Из каталога `Source_Code`:
+## Запуск
 
 ```bash
-python verify_saved_results.py
-python aggregate_measures.py --results-dir results --out-dir results/recomputed
-python describe_data.py --data-dir data --out-dir results/recomputed
-python bootstrap_AP_1000.py --results-dir results --out-dir results/recomputed --replicates 1000
-python bootstrap_unified.py --results-dir results --out-dir results/recomputed --replicates 5000
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python src/run_extended.py --dataset AI4I --repeats $(seq 0 19)
+python src/run_extended.py --dataset Scania --repeats $(seq 0 4)
+python src/analyze.py
+python src/stability.py
+python src/run_extended.py --dataset CMAPSS --repeats $(seq 0 9)
+python src/run_extended.py --dataset Azure --repeats $(seq 0 9)
+# нулевой опыт
+python src/run_extended.py --dataset AI4I --null --models rf xgb lgbm cat --repeats $(seq 0 19) --out-dir results/null
+python src/run_extended.py --dataset Scania --null --models rf xgb lgbm cat --repeats 0 1 --out-dir results/null
+python src/run_extended.py --dataset CMAPSS --null --models rf xgb lgbm cat --repeats 0 1 2 3 --out-dir results/null
+python src/run_extended.py --dataset Azure --null --models rf xgb lgbm cat --repeats 0 1 2 3 --out-dir results/null
+python src/confirm.py && python src/diagnose.py
+for d in AI4I Scania CMAPSS Azure; do python src/run_v3.py --dataset $d --mode null; python src/run_v3.py --dataset $d --mode raw; done
+python src/v3_summary.py
+python src/compare_rules.py && python src/sensitivity_rul0.py
 ```
 
-`bootstrap_unified.py` рассчитан на полный комплект из 24 конфигураций. Для выбранных методов и набора данных используется одна и та же повторная выборка тестовых объектов (парность). Число положительных и отрицательных объектов сохраняется. Модели не переобучаются внутри bootstrap-повторов; интервал относится к фиксированным прогнозам и не включает вариацию их обучения.
+Для `src/stability.py` и `src/procedure3.py` нужен компилятор gcc.
 
-## Полное повторное обучение
+Полный расчет занимает около 4 часов в двух процессах на двух ядрах. Вероятности сохраняются в `results/raw` и `results/null` и в репозиторий не входят: скрипты анализа требуют предварительного запуска `run_extended.py`.
 
-```bash
-python run_unified_24_cv.py --data-dir data --out-dir results/recomputed_full
-python verify_saved_results.py --results-dir results/recomputed_full
-python bootstrap_unified.py --results-dir results/recomputed_full --out-dir results/recomputed_full --replicates 5000
-python aggregate_measures.py --results-dir results/recomputed_full --out-dir results/recomputed_full
-python bootstrap_AP_1000.py --results-dir results/recomputed_full --out-dir results/recomputed_full --replicates 1000
-```
+Проверка исполняемости: `python src/run_extended.py --dataset AI4I --repeats 0 --out-dir smoke`.
 
-Для быстрой проверки исполняемости одного конвейера:
+Первый этап без обучения: `cd stage1 && python verify_saved_results.py`. Для полного повтора первого этапа добавьте `--data-dir ../data`; версии библиотек указаны в `stage1/requirements.txt`.
 
-```bash
-python run_unified_24_cv.py --only-dataset AI4I --only-model logreg --only-treatment baseline --out-dir results/smoke
-```
+## Основные файлы результатов
 
-Результаты такого сокращенного запуска не являются полной серией и не подходят для `bootstrap_unified.py`.
+| Файл | Содержание |
+|---|---|
+| `summary.csv` | AP, стоимость, FP и FN по 70 конфигурациям |
+| `delta_AP.csv` | изменение AP, интервалы с поправкой Нэдо – Бенжио, p по Холму |
+| `pooled_excess.csv` | сводное превышение стоимости R, проверка H2 |
+| `relative_excess.csv` | R по моделям и соотношениям цен |
+| `threshold_effect.csv` | снижение стоимости от подбора порога |
+| `policy_summary.csv`, `policy_compare.csv` | процедура и простые стратегии |
+| `H2_decision.json`, `H2_confirm_decision.json` | решение по H2 на AI4I и Scania и на новых наборах |
+| `H1_effects.csv`, `H1_stability.csv` | G, D, S и их разности |
+| `new_*.csv` | результаты подтверждающей серии |
+| `procedure_cost.csv`, `procedure_risk.csv`, `null_*.csv` | версии 1 и 2 процедуры, риск, нулевой опыт |
+| `v3_summary.csv` | версия 3: уровни, стоимость, риск |
+| `rule_compare.csv`, `rule_null.csv` | версия 3 и простые правила, ложные решения |
+| `sensitivity_rul0.csv` | R на C-MAPSS без строк последнего цикла |
 
-### Постановка
+## Ограничения
 
-- AI4I: train/test 80/20, стратификация, random_state=42; используются `Type` и 5 измерений. UDI, Product ID и TWF/HDF/PWF/OSF/RNF исключены.
-- Scania: исходное train/test UCI; 170 числовых признаков, `na` – пропущенное значение.
-- Ресемплинг/импутация/масштабирование подбираются только внутри train/fold; на test не обучаются.
-- Модели: Logistic Regression (lbfgs), Random Forest (50 деревьев, max_samples=0.5), XGBoost (400 деревьев в базовом скрипте); baseline, weighting, ROS, SMOTE; AI4I использует SMOTENC для смешанных признаков.
-- Average Precision – основная метрика; Precision, Recall, F1 и матрицы ошибок при 0,5; для Scania стоимость C = 10·FP + 500·FN при пороге, выбранном исключительно по OOF train.
-- Проверочная унифицированная серия не переопределяет исходное решение по заранее согласованной H1.
+На новых наборах H2 по заранее заданному правилу не подтверждена: условие выполнено на C-MAPSS и нарушено на Azure PdM. Оба набора имитационные. Версия 3 процедуры создана после просмотра новых наборов и независимо не проверена. Цены 10 и 500 официально заданы только для Scania APS.
 
-## Важное разграничение серий
+## Источники данных
 
-`results/test_and_cv_summary.csv`, `results/unified_bootstrap_intervals_5000.csv` и `results/test_predictions.npz` относятся к ОДНОМУ унифицированному расчету. Исторические AP и H1 размещены отдельно в `historical_primary`. AI4I-PMDI – контрольная серия со своей конфигурацией моделей (в том числе RF 400 деревьев и LR liblinear) и собственной меткой `Diagnostic`. Смешивание результатов этих серий в одной таблице без идентификатора метода дает несопоставимые оценки.
-
-## Выходные показатели
-
-- `test_metrics_complete.csv`: 24 строки, AP, Precision, Recall, F1, TN/FP/FN/TP и OOF-пороги.
-- `cv_5fold_metrics.csv`: 120 строк по проверочным фолдам.
-- `AP_test_CI_1000.csv`: 24 95%-ных интервала AP по фиксированным прогнозам.
-- `delta_AP_test_CI_1000.csv`: 18 парных 95%-ных интервалов ΔAP.
-- `normalized_effects_G_D.csv`, `stability_summary_S.csv`: межконтекстные эффекты по различным нормировкам.
-- `unified_bootstrap_5000.csv`, `unified_bootstrap_intervals_5000.csv`: распределение 5000 повторов и интервалы S/стоимости.
-- `dataset_overview.csv`: данные четырех частей.
-- `verification_manifest.json`: контрольные проверки и SHA-256 исходных файлов.
-
-## Источники
-
-AI4I 2020: https://archive.ics.uci.edu/dataset/601/ (DOI 10.24432/C5HS5C).
-Scania APS: https://archive.ics.uci.edu/dataset/421/ (DOI 10.24432/C51S51).
-AI4I-PMDI: https://figshare.com/articles/dataset/24718428 (DOI 10.6084/m9.figshare.24718428.v1).
+- AI4I 2020: DOI 10.24432/C5HS5C
+- APS Failure at Scania Trucks: DOI 10.24432/C51S51
+- AI4I-PMDI: DOI 10.6084/m9.figshare.24718428.v1
+- C-MAPSS: NASA, копия https://github.com/edwardzjl/CMAPSSData
+- Azure PdM: копия https://github.com/ashishpatel26/Predictive_Maintenance_using_Machine-Learning_Microsoft_Casestudy
